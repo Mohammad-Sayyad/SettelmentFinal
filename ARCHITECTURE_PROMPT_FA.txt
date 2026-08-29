@@ -1,0 +1,51 @@
+تو یک Principal Software Architect و Senior .NET Developer هستی. برای پروژه مالی تسویه نمایندگی‌های گاج با نام AgencySettlement یک Backend کامل، تمیز و Production-Oriented اما بدون پیچیده‌سازی غیرضروری طراحی و پیاده‌سازی کن.
+
+قواعد اصلی:
+1. دقیقاً چهار لایه: Domain, Application, Infrastructure, API.
+2. Clean Architecture و Dependency Inversion رعایت شود.
+3. CQRS با MediatR؛ Command/Query و Handlerهای مستقل.
+4. Controller فقط IMediator را بشناسد و Handler یا Repository را مستقیم مصرف نکند.
+5. هیچ Service Layer نساز.
+6. فقط Repository abstraction داشته باش: IRepository<TEntity> برای عملیات پایه و برای هر Entity اصلی Interface Repository مستقل خودش را در فایل جداگانه داشته باشد. Queryهای اختصاصی فقط در Repository همان Entity باشد. Implementation هر Repository در Infrastructure و در فایل مستقل.
+7. IUnitOfWork + ITransactionManager + IApplicationTransaction برای Persistence و transaction.
+8. EF Core، SQL Server و تمام mappingها فقط در Infrastructure.
+9. External API و HttpClient فقط در Infrastructure؛ Application فقط IExternalExamApi را بشناسد.
+10. FluentValidation، AutoMapper و abstractionهای نمایشی ممنوع.
+11. پول decimal(18,2)، rounding deterministic با MidpointRounding.AwayFromZero.
+12. CandidateExamId از نوع long و موجودیت آن متعلق به این دیتابیس نیست.
+13. یک Settlement می‌تواند 1 تا 200+ CandidateExamId داشته باشد. مبلغ هر CandidateExamId از External API دریافت می‌شود، دقیقاً در جدول ExternalExamAmounts ذخیره می‌شود و مجموع همه آنها GrossAmount است.
+14. پاسخ External API باید دقیقاً شامل همان CandidateExamIdهای درخواست‌شده، یک بار برای هر ID، و با Amount غیرمنفی باشد.
+15. Duplicate CandidateExamId در درخواست رد شود.
+16. Price بر اساس ترکیب ویژگی‌های آزمون و بازه اعتبار نگهداری شود و هنگام محاسبه Price انتخاب‌شده با Amount، EffectiveFrom, EffectiveTo, Priority و PriceId snapshot شود.
+17. Percent جدول مستقل با AgencyId، PercentType (Agency/Gaj)، Value، EffectiveFrom، EffectiveTo، Priority و IsActive باشد و Value بین 0 تا 100 محدود شود.
+18. درصد فعال با EffectiveFrom/EffectiveTo/Priority انتخاب شود.
+19. Settlement مقدار Percentage و Amount اعمال‌شده را snapshot کند و به تنظیمات زنده وابسته نباشد.
+20. SettlementHistory immutable باشد و AgencyId/Code/Name، زمان محاسبه، ورودی‌های مؤثر، Price snapshot، Agency Percent snapshot، Gaj Percent snapshot، CandidateExamIdها و Amountها و تمام نتایج مالی را snapshot کند.
+21. برای SettlementHistory محافظت دیتابیسی در برابر UPDATE/DELETE وجود داشته باشد.
+22. SettlementItem دارای unique index روی SettlementId + CandidateExamId باشد.
+23. برای جلوگیری از محاسبه تکراری از Idempotency-Key استفاده شود؛ همان key با request متفاوت مجاز نیست.
+24. FKها و DeleteBehaviorها اصولی باشند و حذف Cascade فقط برای childهای تراکنشی همان aggregate باشد.
+25. Indexهای واقعی برای Price lookup، Percent lookup، Settlement گزارش‌گیری، CandidateExamId و ExternalExamAmounts ایجاد شود.
+26. خطاهای Business به ProblemDetails مناسب و External API failure به 502/504 تبدیل شود.
+27. CancellationToken در کل مسیر رعایت شود.
+28. Migration با IDesignTimeDbContextFactory و EF Core Design/Tools آماده باشد.
+29. هیچ placeholder یا فایل بی‌استفاده باقی نماند؛ تنها قرارداد واقعی External API می‌تواند configurable باشد چون endpoint واقعی در اختیار نیست.
+
+جریان CalculateSettlement:
+- Validate درخواست، idempotency key، duplicateها و lookup IDها.
+- بررسی Agency و active بودن.
+- Resolve Price و دو Percent فعال با ScheduledDateUtc.
+- ارسال CandidateExamIdها به External API.
+- Validate exact set پاسخ.
+- ذخیره ExternalExamAmounts.
+- GrossAmount = Sum تمام Amountها.
+- AgencyAmount = GrossAmount * AgencyPercent / 100.
+- GajAmount = GrossAmount * GajPercent / 100.
+- rounding دو رقم اعشار به روش AwayFromZero.
+- ایجاد Settlement، SettlementItem و SettlementHistory در یک transaction دیتابیسی و Commit صریح.
+
+API حداقلی:
+- POST /api/settlements/calculate
+- GET /api/settlements/{id}
+
+کد باید قابل خواندن، مرتب، Senior-level و بدون over-engineering باشد.
